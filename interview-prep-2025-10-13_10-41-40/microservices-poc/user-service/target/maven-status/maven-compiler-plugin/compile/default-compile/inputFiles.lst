@@ -1,0 +1,7 @@
+/Users/yaswanthsimhadri/Desktop/Dev-Projects/interview-prep-2025-10-13_10-41-40/microservices-poc/user-service/src/main/java/com/poc/userservice/model/User.java
+/Users/yaswanthsimhadri/Desktop/Dev-Projects/interview-prep-2025-10-13_10-41-40/microservices-poc/user-service/src/main/java/com/poc/userservice/service/UserService.java
+/Users/yaswanthsimhadri/Desktop/Dev-Projects/interview-prep-2025-10-13_10-41-40/microservices-poc/user-service/src/main/java/com/poc/userservice/exception/GlobalExceptionHandler.java
+/Users/yaswanthsimhadri/Desktop/Dev-Projects/interview-prep-2025-10-13_10-41-40/microservices-poc/user-service/src/main/java/com/poc/userservice/dto/UserDto.java
+/Users/yaswanthsimhadri/Desktop/Dev-Projects/interview-prep-2025-10-13_10-41-40/microservices-poc/user-service/src/main/java/com/poc/userservice/controller/UserController.java
+/Users/yaswanthsimhadri/Desktop/Dev-Projects/interview-prep-2025-10-13_10-41-40/microservices-poc/user-service/src/main/java/com/poc/userservice/UserServiceApplication.java
+/Users/yaswanthsimhadri/Desktop/Dev-Projects/interview-prep-2025-10-13_10-41-40/microservices-poc/user-service/src/main/java/com/poc/userservice/repository/UserRepository.java

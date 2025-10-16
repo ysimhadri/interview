@@ -1,0 +1,571 @@
+service: ecommerce-serverless-api
+
+provider:
+  name: aws
+  runtime: nodejs18.x
+  stage: ${opt:stage, 'dev'}
+  region: ${opt:region, 'us-east-1'}
+  
+  environment:
+    STAGE: ${self:provider.stage}
+    PRODUCTS_TABLE: ${self:service}-products-${self:provider.stage}
+    ORDERS_TABLE: ${self:service}-orders-${self:provider.stage}
+    USERS_TABLE: ${self:service}-users-${self:provider.stage}
+    INVENTORY_TABLE: ${self:service}-inventory-${self:provider.stage}
+    ORDER_EVENTS_TOPIC: ${self:service}-order-events-${self:provider.stage}
+    UPLOAD_BUCKET: ${self:service}-uploads-${self:provider.stage}
+    
+  iam:
+    role:
+      statements:
+        - Effect: Allow
+          Action:
+            - dynamodb:Query
+            - dynamodb:Scan
+            - dynamodb:GetItem
+            - dynamodb:PutItem
+            - dynamodb:UpdateItem
+            - dynamodb:DeleteItem
+            - dynamodb:BatchWriteItem
+            - dynamodb:DescribeStream
+            - dynamodb:GetRecords
+            - dynamodb:GetShardIterator
+            - dynamodb:ListStreams
+          Resource:
+            - "arn:aws:dynamodb:${self:provider.region}:*:table/${self:provider.environment.PRODUCTS_TABLE}"
+            - "arn:aws:dynamodb:${self:provider.region}:*:table/${self:provider.environment.ORDERS_TABLE}"
+            - "arn:aws:dynamodb:${self:provider.region}:*:table/${self:provider.environment.USERS_TABLE}"
+            - "arn:aws:dynamodb:${self:provider.region}:*:table/${self:provider.environment.INVENTORY_TABLE}"
+            - "arn:aws:dynamodb:${self:provider.region}:*:table/${self:provider.environment.PRODUCTS_TABLE}/index/*"
+            - "arn:aws:dynamodb:${self:provider.region}:*:table/${self:provider.environment.ORDERS_TABLE}/index/*"
+        
+        - Effect: Allow
+          Action:
+            - sns:Publish
+          Resource:
+            - "arn:aws:sns:${self:provider.region}:*:${self:provider.environment.ORDER_EVENTS_TOPIC}"
+        
+        - Effect: Allow
+          Action:
+            - s3:GetObject
+            - s3:PutObject
+            - s3:DeleteObject
+          Resource:
+            - "arn:aws:s3:::${self:provider.environment.UPLOAD_BUCKET}/*"
+        
+        - Effect: Allow
+          Action:
+            - sqs:SendMessage
+            - sqs:ReceiveMessage
+            - sqs:DeleteMessage
+          Resource:
+            - "arn:aws:sqs:${self:provider.region}:*:*"
+        
+        - Effect: Allow
+          Action:
+            - lambda:InvokeFunction
+          Resource: "*"
+
+functions:
+  # User Management Functions
+  createUser:
+    handler: src/handlers/users/createUser.handler
+    events:
+      - http:
+          path: users
+          method: post
+          cors: true
+          authorizer: aws_iam
+          
+  getUser:
+    handler: src/handlers/users/getUser.handler
+    events:
+      - http:
+          path: users/{id}
+          method: get
+          cors: true
+          
+  updateUser:
+    handler: src/handlers/users/updateUser.handler
+    events:
+      - http:
+          path: users/{id}
+          method: put
+          cors: true
+          authorizer: aws_iam
+  
+  # Authentication
+  login:
+    handler: src/handlers/auth/login.handler
+    events:
+      - http:
+          path: auth/login
+          method: post
+          cors: true
+          
+  refreshToken:
+    handler: src/handlers/auth/refreshToken.handler
+    events:
+      - http:
+          path: auth/refresh
+          method: post
+          cors: true
+  
+  # Product Catalog Functions
+  createProduct:
+    handler: src/handlers/products/createProduct.handler
+    events:
+      - http:
+          path: products
+          method: post
+          cors: true
+          authorizer: aws_iam
+          
+  getProduct:
+    handler: src/handlers/products/getProduct.handler
+    events:
+      - http:
+          path: products/{id}
+          method: get
+          cors: true
+          
+  listProducts:
+    handler: src/handlers/products/listProducts.handler
+    events:
+      - http:
+          path: products
+          method: get
+          cors: true
+          
+  searchProducts:
+    handler: src/handlers/products/searchProducts.handler
+    events:
+      - http:
+          path: products/search
+          method: get
+          cors: true
+          
+  updateProduct:
+    handler: src/handlers/products/updateProduct.handler
+    events:
+      - http:
+          path: products/{id}
+          method: put
+          cors: true
+          authorizer: aws_iam
+          
+  deleteProduct:
+    handler: src/handlers/products/deleteProduct.handler
+    events:
+      - http:
+          path: products/{id}
+          method: delete
+          cors: true
+          authorizer: aws_iam
+  
+  # Order Management Functions
+  createOrder:
+    handler: src/handlers/orders/createOrder.handler
+    timeout: 30
+    events:
+      - http:
+          path: orders
+          method: post
+          cors: true
+          authorizer: aws_iam
+          
+  getOrder:
+    handler: src/handlers/orders/getOrder.handler
+    events:
+      - http:
+          path: orders/{id}
+          method: get
+          cors: true
+          authorizer: aws_iam
+          
+  listUserOrders:
+    handler: src/handlers/orders/listUserOrders.handler
+    events:
+      - http:
+          path: users/{userId}/orders
+          method: get
+          cors: true
+          authorizer: aws_iam
+          
+  updateOrderStatus:
+    handler: src/handlers/orders/updateOrderStatus.handler
+    events:
+      - http:
+          path: orders/{id}/status
+          method: put
+          cors: true
+          authorizer: aws_iam
+  
+  # Order Processing Functions (Event-Driven)
+  processOrder:
+    handler: src/handlers/orders/processOrder.handler
+    timeout: 60
+    events:
+      - sns:
+          topicName: ${self:provider.environment.ORDER_EVENTS_TOPIC}
+          displayName: Order Events Topic
+          
+  inventoryCheck:
+    handler: src/handlers/inventory/checkInventory.handler
+    timeout: 30
+    
+  paymentProcessor:
+    handler: src/handlers/payment/processPayment.handler
+    timeout: 30
+    
+  notificationSender:
+    handler: src/handlers/notifications/sendNotification.handler
+    events:
+      - sns:
+          topicName: ${self:provider.environment.ORDER_EVENTS_TOPIC}
+          filterPolicy:
+            eventType:
+              - ORDER_CONFIRMED
+              - ORDER_SHIPPED
+              - ORDER_DELIVERED
+  
+  # Inventory Management
+  updateInventory:
+    handler: src/handlers/inventory/updateInventory.handler
+    events:
+      - http:
+          path: products/{productId}/inventory
+          method: put
+          cors: true
+          authorizer: aws_iam
+          
+  # Image Upload
+  getUploadUrl:
+    handler: src/handlers/uploads/getUploadUrl.handler
+    events:
+      - http:
+          path: uploads/url
+          method: get
+          cors: true
+          authorizer: aws_iam
+  
+  # Scheduled Functions
+  inventoryReportGenerator:
+    handler: src/handlers/reports/inventoryReport.handler
+    timeout: 300
+    events:
+      - schedule:
+          rate: cron(0 2 * * ? *)  # Daily at 2 AM
+          
+  cleanupOldOrders:
+    handler: src/handlers/maintenance/cleanupOldOrders.handler
+    timeout: 300
+    events:
+      - schedule:
+          rate: cron(0 3 * * SUN *)  # Weekly on Sunday at 3 AM
+  
+  # DynamoDB Streams
+  orderStreamProcessor:
+    handler: src/handlers/streams/orderStream.handler
+    events:
+      - stream:
+          type: dynamodb
+          arn:
+            Fn::GetAtt: [OrdersTable, StreamArn]
+          batchSize: 10
+          startingPosition: TRIM_HORIZON
+  
+  # Step Functions for Complex Workflows
+  orderFulfillmentStateMachine:
+    handler: src/handlers/stepFunctions/orderFulfillment.handler
+
+resources:
+  Resources:
+    # DynamoDB Tables
+    ProductsTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: ${self:provider.environment.PRODUCTS_TABLE}
+        AttributeDefinitions:
+          - AttributeName: id
+            AttributeType: S
+          - AttributeName: category
+            AttributeType: S
+          - AttributeName: createdAt
+            AttributeType: N
+        KeySchema:
+          - AttributeName: id
+            KeyType: HASH
+        GlobalSecondaryIndexes:
+          - IndexName: category-createdAt-index
+            KeySchema:
+              - AttributeName: category
+                KeyType: HASH
+              - AttributeName: createdAt
+                KeyType: RANGE
+            Projection:
+              ProjectionType: ALL
+            ProvisionedThroughput:
+              ReadCapacityUnits: 5
+              WriteCapacityUnits: 5
+        BillingMode: PAY_PER_REQUEST
+        StreamSpecification:
+          StreamViewType: NEW_AND_OLD_IMAGES
+        PointInTimeRecoverySpecification:
+          PointInTimeRecoveryEnabled: true
+        Tags:
+          - Key: Environment
+            Value: ${self:provider.stage}
+    
+    OrdersTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: ${self:provider.environment.ORDERS_TABLE}
+        AttributeDefinitions:
+          - AttributeName: id
+            AttributeType: S
+          - AttributeName: userId
+            AttributeType: S
+          - AttributeName: createdAt
+            AttributeType: N
+          - AttributeName: status
+            AttributeType: S
+        KeySchema:
+          - AttributeName: id
+            KeyType: HASH
+        GlobalSecondaryIndexes:
+          - IndexName: userId-createdAt-index
+            KeySchema:
+              - AttributeName: userId
+                KeyType: HASH
+              - AttributeName: createdAt
+                KeyType: RANGE
+            Projection:
+              ProjectionType: ALL
+            ProvisionedThroughput:
+              ReadCapacityUnits: 5
+              WriteCapacityUnits: 5
+          - IndexName: status-createdAt-index
+            KeySchema:
+              - AttributeName: status
+                KeyType: HASH
+              - AttributeName: createdAt
+                KeyType: RANGE
+            Projection:
+              ProjectionType: ALL
+            ProvisionedThroughput:
+              ReadCapacityUnits: 5
+              WriteCapacityUnits: 5
+        BillingMode: PAY_PER_REQUEST
+        StreamSpecification:
+          StreamViewType: NEW_AND_OLD_IMAGES
+        PointInTimeRecoverySpecification:
+          PointInTimeRecoveryEnabled: true
+    
+    UsersTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: ${self:provider.environment.USERS_TABLE}
+        AttributeDefinitions:
+          - AttributeName: id
+            AttributeType: S
+          - AttributeName: email
+            AttributeType: S
+        KeySchema:
+          - AttributeName: id
+            KeyType: HASH
+        GlobalSecondaryIndexes:
+          - IndexName: email-index
+            KeySchema:
+              - AttributeName: email
+                KeyType: HASH
+            Projection:
+              ProjectionType: ALL
+            ProvisionedThroughput:
+              ReadCapacityUnits: 5
+              WriteCapacityUnits: 5
+        BillingMode: PAY_PER_REQUEST
+        PointInTimeRecoverySpecification:
+          PointInTimeRecoveryEnabled: true
+    
+    InventoryTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: ${self:provider.environment.INVENTORY_TABLE}
+        AttributeDefinitions:
+          - AttributeName: productId
+            AttributeType: S
+        KeySchema:
+          - AttributeName: productId
+            KeyType: HASH
+        BillingMode: PAY_PER_REQUEST
+    
+    # S3 Bucket for Uploads
+    UploadsBucket:
+      Type: AWS::S3::Bucket
+      Properties:
+        BucketName: ${self:provider.environment.UPLOAD_BUCKET}
+        CorsConfiguration:
+          CorsRules:
+            - AllowedHeaders:
+                - "*"
+              AllowedMethods:
+                - GET
+                - PUT
+                - POST
+                - DELETE
+                - HEAD
+              AllowedOrigins:
+                - "*"
+              MaxAge: 3000
+        VersioningConfiguration:
+          Status: Enabled
+        LifecycleConfiguration:
+          Rules:
+            - Id: DeleteOldVersions
+              Status: Enabled
+              NoncurrentVersionExpirationInDays: 30
+    
+    # SNS Topic
+    OrderEventsTopic:
+      Type: AWS::SNS::Topic
+      Properties:
+        TopicName: ${self:provider.environment.ORDER_EVENTS_TOPIC}
+        DisplayName: Order Events Topic
+    
+    # API Gateway Custom Domain
+    ApiGatewayRestApi:
+      Type: AWS::ApiGateway::RestApi
+      Properties:
+        Name: ${self:service}-${self:provider.stage}
+        
+    # CloudWatch Alarms
+    HighErrorRateAlarm:
+      Type: AWS::CloudWatch::Alarm
+      Properties:
+        AlarmName: ${self:service}-high-error-rate-${self:provider.stage}
+        AlarmDescription: Triggers when Lambda error rate is too high
+        MetricName: Errors
+        Namespace: AWS/Lambda
+        Statistic: Average
+        Period: 300
+        EvaluationPeriods: 2
+        Threshold: 0.01
+        ComparisonOperator: GreaterThanThreshold
+    
+    # Step Functions State Machine
+    OrderFulfillmentStateMachine:
+      Type: AWS::StepFunctions::StateMachine
+      Properties:
+        StateMachineName: ${self:service}-order-fulfillment-${self:provider.stage}
+        RoleArn:
+          Fn::GetAtt: [OrderFulfillmentRole, Arn]
+        DefinitionString: |
+          {
+            "Comment": "Order Fulfillment Workflow",
+            "StartAt": "CheckInventory",
+            "States": {
+              "CheckInventory": {
+                "Type": "Task",
+                "Resource": "arn:aws:lambda:${self:provider.region}:*:function:${self:service}-${self:provider.stage}-inventoryCheck",
+                "Next": "InventoryAvailable",
+                "Catch": [{
+                  "ErrorEquals": ["States.ALL"],
+                  "Next": "OrderFailed"
+                }]
+              },
+              "InventoryAvailable": {
+                "Type": "Choice",
+                "Choices": [{
+                  "Variable": "$.available",
+                  "BooleanEquals": true,
+                  "Next": "ProcessPayment"
+                }],
+                "Default": "OrderFailed"
+              },
+              "ProcessPayment": {
+                "Type": "Task",
+                "Resource": "arn:aws:lambda:${self:provider.region}:*:function:${self:service}-${self:provider.stage}-paymentProcessor",
+                "Next": "PaymentSuccessful",
+                "Catch": [{
+                  "ErrorEquals": ["States.ALL"],
+                  "Next": "OrderFailed"
+                }]
+              },
+              "PaymentSuccessful": {
+                "Type": "Choice",
+                "Choices": [{
+                  "Variable": "$.paymentSuccess",
+                  "BooleanEquals": true,
+                  "Next": "UpdateInventory"
+                }],
+                "Default": "OrderFailed"
+              },
+              "UpdateInventory": {
+                "Type": "Task",
+                "Resource": "arn:aws:lambda:${self:provider.region}:*:function:${self:service}-${self:provider.stage}-updateInventory",
+                "Next": "SendNotification"
+              },
+              "SendNotification": {
+                "Type": "Task",
+                "Resource": "arn:aws:lambda:${self:provider.region}:*:function:${self:service}-${self:provider.stage}-notificationSender",
+                "Next": "OrderComplete"
+              },
+              "OrderComplete": {
+                "Type": "Succeed"
+              },
+              "OrderFailed": {
+                "Type": "Fail",
+                "Error": "OrderProcessingFailed",
+                "Cause": "Order could not be processed"
+              }
+            }
+          }
+    
+    OrderFulfillmentRole:
+      Type: AWS::IAM::Role
+      Properties:
+        AssumeRolePolicyDocument:
+          Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Principal:
+                Service: states.amazonaws.com
+              Action: sts:AssumeRole
+        Policies:
+          - PolicyName: StepFunctionExecutionPolicy
+            PolicyDocument:
+              Version: "2012-10-17"
+              Statement:
+                - Effect: Allow
+                  Action:
+                    - lambda:InvokeFunction
+                  Resource: "*"
+
+plugins:
+  - serverless-webpack
+  - serverless-offline
+  - serverless-dynamodb-local
+  - serverless-plugin-tracing
+  - serverless-plugin-canary-deployments
+  - serverless-prune-plugin
+
+custom:
+  webpack:
+    webpackConfig: ./webpack.config.js
+    includeModules: true
+    
+  serverless-offline:
+    httpPort: 3000
+    
+  dynamodb:
+    stages:
+      - dev
+    start:
+      port: 8000
+      inMemory: true
+      migrate: true
+      
+  prune:
+    automatic: true
+    number: 3
